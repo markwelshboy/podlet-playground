@@ -26,7 +26,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_INPUT=1 \
     PIP_PREFER_BINARY=1 \
     VENV=/opt/venv \
-    UV_CACHE_DIR=/root/.cache/uv \
+    UV_CACHE_DIR=/workspace/.cache/uv \
     HF_HOME=/workspace/.cache/huggingface \
     TORCH_HOME=/workspace/.cache/torch \
     XDG_CACHE_HOME=/workspace/.cache \
@@ -80,7 +80,7 @@ RUN cat >> /root/.bashrc <<'EOF'
 export VIRTUAL_ENV="/opt/venv"
 export PATH="/opt/venv/bin:$PATH"
 [[ -r /root/.secrets/env.current ]] && source /root/.secrets/env.current
-cd /workspace 2>/dev/null || true
+[[ $- == *i* ]] && cd /workspace 2>/dev/null || true
 EOF
 
 COPY src/podlet-init.sh /usr/local/bin/podlet-init
