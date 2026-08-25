@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+log() { printf '[podlet] %s\n' "$*"; }
+
+mkdir -p /workspace /workspace/jobs /workspace/logs /run/sshd /root/.ssh /root/.secrets
+chmod 700 /root/.ssh /root/.secrets
+
+# Preserve useful template/runtime variables for later SSH shells. This mirrors
+# the useful part of pod-runtime without pulling in any ComfyUI assumptions.
+SESSION_ENV=/root/.secrets/env.current
+PERSIST_GLOBS=(
+  'RUNPOD_*' 'HF_*' 'HUGGING_FACE_*' 'WANDB_*' 'GIT_*' 'AWS_*'
+  '*_TOKEN' '*_KEY' '*_SECRET' '*_URL'
+)
+
+mapfile -d '' -t env_names < <(env -0 | sed -z 's/=.*//')
+persist_names=()
+for name in "${env_names[@]}"; do
+  [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  for glob in "${PERSIST_GLOBS[@]}"; do
+    if [[ "$name" == $glob ]]; then
+      persist_names+=("$name")
+      break
+    fi
+  done
+done
+
+if ((${#persist_names[@]})); then
+  mapfile -t persist_names < <(printf '%s\n' "${persist_names[@]}" | awk '!seen[$0]++' | sort)
+  umask 077
+  {
+    printf '# Generated %s\n' "$(date -Is)"
+    for name in "${persist_names[@]}"; do
+      [[ ${!name+x} ]] || continue
+      printf 'export %s=%q\n' "$name" "${!name}"
+    done
+  } > "$SESSION_ENV"
+  chmod 600 "$SESSION_ENV"
+fi
+
+# RunPod exposes account/template SSH keys through PUBLIC_KEY and also supports
+# SSH_PUBLIC_KEY as an explicit per-pod override. Accept both.
+{
+  [[ -n "${PUBLIC_KEY:-}" ]] && printf '%s\n' "$PUBLIC_KEY"
+  [[ -n "${SSH_PUBLIC_KEY:-}" ]] && printf '%s\n' "$SSH_PUBLIC_KEY"
+} | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' > /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+
+cat > /etc/ssh/sshd_config.d/99-podlet.conf <<'SSHD'
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+X11Forwarding no
+AllowTcpForwarding yes
+GatewayPorts no
+ClientAliveInterval 60
+ClientAliveCountMax 5
+SSHD
+
+ssh-keygen -A >/dev/null 2>&1 || true
+/usr/sbin/sshd
+
+log "image=${IMAGE_VERSION:-dev} cuda=${CUDA_VERSION:-unknown} python=$(python --version 2>&1)"
+python - <<'PY'
+import torch
+print(f"[podlet] torch={torch.__version__} torch_cuda={torch.version.cuda} cuda_available={torch.cuda.is_available()}")
+if torch.cuda.is_available():
+    print(f"[podlet] gpu_count={torch.cuda.device_count()} gpu0={torch.cuda.get_device_name(0)}")
+PY
+
+if command -v nvidia-smi >/dev/null 2>&1; then
+  nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader || true
+fi
+
+log "workspace=/workspace venv=${VENV:-/opt/venv} ssh=ready"
+
+if (($# == 0)); then
+  set -- sleep infinity
+fi
+exec "$@"
