@@ -28,7 +28,7 @@ The default PyTorch wheels are `cu130`. Keeping the CUDA development toolkit in 
 
 ## Build
 
-The build flow deliberately mirrors the buildx style used by the other pod images.
+The build flow deliberately mirrors the buildx style used by the other large pod images. The default builder is `buildkit-scratch` (override with `--builder` or `BUILDX_BUILDER`).
 
 ```bash
 chmod +x build.sh
@@ -41,16 +41,41 @@ By default this builds `linux/amd64` and pushes:
 markwelshboy/podlet-playground:latest
 ```
 
-Local build:
+Load into the normal local Docker daemon:
 
 ```bash
-./build.sh --load
+./build.sh --load --tag cuda13-test
 ```
 
-Different tag:
+For large-image testing, stream the completed image directly from the same BuildKit builder/cache into the disposable `docker-test` daemon:
 
 ```bash
-./build.sh --tag cuda13-test --load
+./build.sh --load-test --tag cuda13-test
+```
+
+`--load-test` defaults to:
+
+```text
+DOCKER_TEST_HOST=unix:///run/docker-test/docker.sock
+```
+
+Override it when necessary:
+
+```bash
+DOCKER_TEST_HOST=unix:///some/other/docker.sock \
+  ./build.sh --load-test --tag cuda13-test
+```
+
+Build and populate the selected builder's cache without pushing or loading an image:
+
+```bash
+./build.sh --no-push --tag cache-test
+```
+
+Use a different builder explicitly:
+
+```bash
+./build.sh --builder buildkit-scratch --load-test --tag cuda13-test
 ```
 
 Override a Docker build argument:
@@ -59,8 +84,10 @@ Override a Docker build argument:
 ./build.sh \
   --build-arg CUDA_IMAGE=nvidia/cuda:13.0.2-cudnn-devel-ubuntu24.04 \
   --build-arg TORCH_VERSION=2.13.0+cu130 \
-  --load
+  --load-test
 ```
+
+The output mode does not select a different BuildKit cache. `--push`, `--load`, `--load-test`, and `--no-push` all use the selected `--builder`; they differ only in what happens to the completed image. This means an image can be built into `docker-test`, rebuilt from cache, and then pushed without reconstructing the expensive CUDA/Python layers.
 
 ## Runtime layout
 
