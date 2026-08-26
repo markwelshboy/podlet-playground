@@ -3,6 +3,7 @@ set -euo pipefail
 
 log() { printf '[podlet] %s\n' "$*"; }
 
+umask 0022
 mkdir -p /workspace /workspace/jobs /workspace/logs /run/sshd /root/.ssh /root/.secrets
 chmod 700 /root/.ssh /root/.secrets
 
@@ -44,12 +45,15 @@ if ((${#persist_names[@]})); then
   } > "$SESSION_ENV"
   chmod 600 "$SESSION_ENV"
 fi
+umask 0022
 
 # RunPod exposes account/template SSH keys through PUBLIC_KEY and also supports
-# SSH_PUBLIC_KEY as an explicit per-pod override. Accept both.
+# SSH_PUBLIC_KEY as an explicit per-pod override. Accept both. An empty key set
+# is valid for local/non-SSH smoke tests and must not trip set -e/pipefail.
 {
-  [[ -n "${PUBLIC_KEY:-}" ]] && printf '%s\n' "$PUBLIC_KEY"
-  [[ -n "${SSH_PUBLIC_KEY:-}" ]] && printf '%s\n' "$SSH_PUBLIC_KEY"
+  if [[ -n "${PUBLIC_KEY:-}" ]]; then printf '%s\n' "$PUBLIC_KEY"; fi
+  if [[ -n "${SSH_PUBLIC_KEY:-}" ]]; then printf '%s\n' "$SSH_PUBLIC_KEY"; fi
+  true
 } | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' > /root/.ssh/authorized_keys
 chmod 600 /root/.ssh/authorized_keys
 
