@@ -6,11 +6,17 @@ log() { printf '[podlet] %s\n' "$*"; }
 mkdir -p /workspace /workspace/jobs /workspace/logs /run/sshd /root/.ssh /root/.secrets
 chmod 700 /root/.ssh /root/.secrets
 
+# Generic operational helpers: network qualification, disk watch, pod nag and
+# Telegram support. These are image-local and contain no ComfyUI assumptions.
+# shellcheck source=/dev/null
+source /usr/local/lib/podlet-ops.sh
+
 # Preserve useful template/runtime variables for later SSH shells. This mirrors
 # the useful part of pod-runtime without pulling in any ComfyUI assumptions.
 SESSION_ENV=/root/.secrets/env.current
 PERSIST_GLOBS=(
   'RUNPOD_*' 'HF_*' 'HUGGING_FACE_*' 'WANDB_*' 'GIT_*' 'AWS_*'
+  'TELEGRAM_*' 'NETWORK_*' 'POD_DISK_*' 'POD_NAG_*'
   '*_TOKEN' '*_KEY' '*_SECRET' '*_URL'
 )
 
@@ -61,6 +67,12 @@ SSHD
 
 ssh-keygen -A >/dev/null 2>&1 || true
 /usr/sbin/sshd
+log "ssh=ready"
+
+# Match pod-runtime ordering: SSH is the recovery path, so network qualification
+# runs only after sshd is available. The helper has a hard outer wall-clock
+# ceiling and never aborts startup.
+network_probe_startup_guarded || true
 
 log "image=${IMAGE_VERSION:-dev} cuda=${CUDA_VERSION:-unknown} python=$(python --version 2>&1)"
 python - <<'PY'
@@ -74,7 +86,13 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader || true
 fi
 
-log "workspace=/workspace venv=${VENV:-/opt/venv} ssh=ready"
+# Start the same best-effort lifecycle monitors used by pod-runtime, but with
+# generic paths/summaries. They remain children of the container and disappear
+# automatically when the container exits.
+disk_watch_start --path / --log /workspace/logs/disk_watch.log || true
+pod_nag --interval "${POD_NAG_INTERVAL:-3600}" || true
+
+log "workspace=/workspace venv=${VENV:-/opt/venv} monitors=ready"
 
 if (($# == 0)); then
   set -- sleep infinity
