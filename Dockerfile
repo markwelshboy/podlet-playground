@@ -76,7 +76,9 @@ EOF
 COPY src/podlet-ops.sh /usr/local/lib/podlet-ops.sh
 COPY src/podlet-init.sh /usr/local/bin/podlet-init
 RUN chmod 0644 /usr/local/lib/podlet-ops.sh \
-    && chmod 0755 /usr/local/bin/podlet-init
+    && chmod 0755 /usr/local/bin/podlet-init \
+    && bash -n /usr/local/lib/podlet-ops.sh \
+    && bash -n /usr/local/bin/podlet-init
 
 WORKDIR /workspace
 EXPOSE 22
