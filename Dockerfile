@@ -64,20 +64,24 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && python -m pip check
 
 # Make the baked venv and generic operational helpers available in interactive
-# SSH shells too. The runtime env snapshot is root-only.
+# SSH shells too. The runtime env snapshot is root-only and preserves the
+# original pod-session clock across later logins.
 RUN cat >> /root/.bashrc <<'EOF'
 export VIRTUAL_ENV="/opt/venv"
 export PATH="/opt/venv/bin:$PATH"
 [[ -r /root/.secrets/env.current ]] && source /root/.secrets/env.current
 [[ -r /usr/local/lib/podlet-ops.sh ]] && source /usr/local/lib/podlet-ops.sh
+[[ -r /usr/local/lib/podlet-session.sh ]] && source /usr/local/lib/podlet-session.sh
 [[ $- == *i* ]] && cd /workspace 2>/dev/null || true
 EOF
 
 COPY src/podlet-ops.sh /usr/local/lib/podlet-ops.sh
+COPY src/podlet-session.sh /usr/local/lib/podlet-session.sh
 COPY src/podlet-init.sh /usr/local/bin/podlet-init
-RUN chmod 0644 /usr/local/lib/podlet-ops.sh \
+RUN chmod 0644 /usr/local/lib/podlet-ops.sh /usr/local/lib/podlet-session.sh \
     && chmod 0755 /usr/local/bin/podlet-init \
     && bash -n /usr/local/lib/podlet-ops.sh \
+    && bash -n /usr/local/lib/podlet-session.sh \
     && bash -n /usr/local/bin/podlet-init
 
 WORKDIR /workspace
