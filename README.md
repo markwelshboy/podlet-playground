@@ -110,7 +110,8 @@ RunPod's `PUBLIC_KEY` and explicit `SSH_PUBLIC_KEY` values are accepted for root
 The generic image carries the useful operational pieces from `pod-runtime` without importing the ComfyUI runtime itself. Startup ordering is:
 
 ```text
-sshd
+pod session clock
+  -> sshd
   -> guarded network qualification
   -> GPU/runtime summary
   -> disk watcher
@@ -119,6 +120,33 @@ sshd
 ```
 
 All three operational helpers are best-effort: a network test, Telegram failure, disk watcher failure, or nag failure does not abort startup.
+
+### Pod session clock
+
+Runtime notifications use the **pod session lifetime**, not host/kernel uptime. GPU pods can run inside workers whose kernel has been up for days or weeks before the pod is created, so kernel uptime is not useful for deciding how long this pod has been running or costing money.
+
+The session boundary is captured near the beginning of `podlet-init` before network qualification or user work. The same variable names as `pod-runtime/helpers_session.sh` are used:
+
+```text
+POD_SESSION_STARTED_AT_EPOCH
+POD_SESSION_STARTED_AT
+POD_TIMEZONE=America/Los_Angeles
+```
+
+`POD_TIMEZONE` is also exported as `TZ`, so timestamps follow PDT/PST automatically by default. A launcher can pre-set `POD_SESSION_STARTED_AT_EPOCH` if it needs to define an earlier session boundary explicitly.
+
+`pod_usage_summary`, `disk_watch`, and `pod_nag` therefore report output such as:
+
+```text
+Host:          abc123
+Time:          2026-08-26 10:30:00 PDT
+Session start: 2026-08-26 09:12:04 PDT
+Session age:   1h 17m
+root:          12% used, 86G free
+workspace:     12% used, 86G free
+```
+
+The session variables are persisted into `/root/.secrets/env.current`, so later SSH logins keep the original pod-start clock rather than resetting it at login time.
 
 ### Network qualification
 
@@ -194,10 +222,13 @@ TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID
 ```
 
+The nag's `Session age` is measured from pod startup rather than host/kernel boot.
+
 The operational functions are sourced into root's interactive shell as well, so they can be run or stopped manually:
 
 ```bash
 pod_usage_summary
+pod_session_age_human
 network_probe_startup_guarded
 
 disk_watch_stop
