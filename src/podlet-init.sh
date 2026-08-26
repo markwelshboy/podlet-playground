@@ -16,6 +16,12 @@ source /usr/local/lib/podlet-ops.sh
 # shellcheck source=/dev/null
 source /usr/local/lib/podlet-session.sh
 
+: "${TELEGRAM_NAME:=podlet playground}"
+export TELEGRAM_NAME
+# Best-effort lifecycle marker. tg() is guaranteed to exist because podlet-ops
+# is sourced above, and it is a no-op when Telegram credentials are absent.
+tg "▶️ Starting bootstrap of ${TELEGRAM_NAME} session" || true
+
 # Preserve useful template/runtime variables for later SSH shells. This mirrors
 # the useful part of pod-runtime without pulling in any ComfyUI assumptions.
 SESSION_ENV=/root/.secrets/env.current
