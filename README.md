@@ -92,16 +92,120 @@ The output mode does not select a different BuildKit cache. `--push`, `--load`, 
 ## Runtime layout
 
 ```text
-/opt/venv                 baked default Python environment
-/workspace                persistent/job workspace
-/workspace/jobs           convenient clone/work tree
-/workspace/.cache         HF/Torch/general cache root
-/workspace/logs           logs
+/opt/venv                              baked default Python environment
+/workspace                             persistent/job workspace
+/workspace/jobs                        convenient clone/work tree
+/workspace/.cache                      HF/Torch/general cache root
+/workspace/logs                        logs
+/workspace/logs/network_probe.json     startup network qualification result
+/workspace/logs/disk_watch.log         disk watcher state changes
 ```
 
-The container starts `sshd` and then runs its Docker command. The default command is `sleep infinity`, so a normal pod simply stays up for SSH/terminal work. If the platform supplies a different command, it is executed after SSH is available.
+The container starts `sshd` before doing any network qualification. The default Docker command is `sleep infinity`, so a normal pod simply stays up for SSH/terminal work. If the platform supplies a different command, it is executed after SSH, qualification and lifecycle monitors are available.
 
-RunPod's `PUBLIC_KEY` and explicit `SSH_PUBLIC_KEY` values are accepted for root key authentication. Common RunPod/Hugging Face/Git/W&B/AWS/token variables are persisted into a root-only environment file so they remain available in later SSH shells.
+RunPod's `PUBLIC_KEY` and explicit `SSH_PUBLIC_KEY` values are accepted for root key authentication. Common RunPod/Hugging Face/Git/W&B/AWS/Telegram/network-monitor variables are persisted into a root-only environment file so they remain available in later SSH shells.
+
+## Startup qualification and pod monitors
+
+The generic image carries the useful operational pieces from `pod-runtime` without importing the ComfyUI runtime itself. Startup ordering is:
+
+```text
+sshd
+  -> guarded network qualification
+  -> GPU/runtime summary
+  -> disk watcher
+  -> hourly pod nag
+  -> container command
+```
+
+All three operational helpers are best-effort: a network test, Telegram failure, disk watcher failure, or nag failure does not abort startup.
+
+### Network qualification
+
+The primary test is the same Hugging Face CDN throughput probe used by `pod-runtime`. It uses parallel bounded `curl` transfers, optionally retests a slow first result, writes a JSON result, and can send a Telegram warning. A hard outer timeout protects startup even if a child transfer misbehaves.
+
+Useful environment variables include:
+
+```text
+NETWORK_TEST_ENABLE=true
+NETWORK_TEST_TOTAL_TIMEOUT_SECONDS=45
+NETWORK_HF_TEST_ENABLE=true
+NETWORK_HF_TEST_URL=https://aws.cdn.hf.co/fast/5gb
+NETWORK_HF_STREAMS=8
+NETWORK_HF_STREAM_BYTES=268435456
+NETWORK_HF_TIMEOUT_SECONDS=10
+NETWORK_HF_WARN_MBPS=100
+NETWORK_HF_CRITICAL_MBPS=50
+NETWORK_HF_RETEST_ON_WARN=true
+NETWORK_HF_RETEST_DELAY_SECONDS=2
+NETWORK_LOG_FILE=/workspace/logs/network_probe.json
+```
+
+The optional direct home-route mTLS test is retained too. It remains disabled automatically unless a home test URL is configured:
+
+```text
+NETWORK_HOME_TEST_ENABLE=auto
+NETWORK_HOME_TEST_URL=
+NETWORK_HOME_CLIENT_CERT_B64=
+NETWORK_HOME_CLIENT_KEY_B64=
+NETWORK_HOME_STREAMS=1
+NETWORK_HOME_TEST_BYTES=536870912
+NETWORK_HOME_TIMEOUT_SECONDS=6
+NETWORK_HOME_WARN_MBPS=25
+NETWORK_HOME_CRITICAL_MBPS=10
+```
+
+### Disk watcher
+
+The root filesystem is watched from startup:
+
+```bash
+disk_watch_start --path / --log /workspace/logs/disk_watch.log
+```
+
+Defaults match `pod-runtime`:
+
+```text
+POD_DISK_WARN=85
+POD_DISK_CRIT=92
+POD_DISK_INTERVAL=10
+```
+
+The watcher logs only state changes and sends optional Telegram alerts for WARN, CRIT and recovery to OK.
+
+### Pod nag
+
+An hourly reminder is started by default:
+
+```bash
+pod_nag --interval 3600
+```
+
+Override the cadence with:
+
+```text
+POD_NAG_INTERVAL=3600
+```
+
+Telegram delivery is enabled when both are present:
+
+```text
+TELEGRAM_BOT_TOKEN
+TELEGRAM_CHAT_ID
+```
+
+The operational functions are sourced into root's interactive shell as well, so they can be run or stopped manually:
+
+```bash
+pod_usage_summary
+network_probe_startup_guarded
+
+disk_watch_stop
+disk_watch_start --path / --warn 85 --crit 92 --interval 10 --log /workspace/logs/disk_watch.log
+
+pod_nag_stop
+pod_nag --interval 3600
+```
 
 ## Using the baked environment
 
@@ -145,7 +249,7 @@ The base already provides the major system/GPU pieces SeedVR2 needs; its setup r
 ## Deliberately not included
 
 - ComfyUI
-- `pod-runtime` bootstrap (it is currently ComfyUI-oriented)
+- `pod-runtime` bootstrap (the generic operational helpers are image-local)
 - browser/X11/XFCE/noVNC targets
 - Jupyter or a file browser service
 - model downloads
