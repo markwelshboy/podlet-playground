@@ -5,19 +5,9 @@
 ARG CUDA_IMAGE=nvidia/cuda:13.0.2-cudnn-devel-ubuntu24.04
 FROM ${CUDA_IMAGE} AS runtime
 
-ARG BUILD_DATE="unknown"
-ARG VCS_REF="unknown"
-ARG IMAGE_VERSION="0.1.0"
 ARG TORCH_INDEX="https://download.pytorch.org/whl/cu130"
 ARG TORCH_VERSION="2.13.0+cu130"
 ARG TORCHVISION_VERSION="0.28.0+cu130"
-
-LABEL org.opencontainers.image.title="podlet-playground" \
-      org.opencontainers.image.description="General-purpose headless CUDA GPU pod for arbitrary ML/inference jobs" \
-      org.opencontainers.image.source="https://github.com/markwelshboy/podlet-playground" \
-      org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.version="${IMAGE_VERSION}"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -29,8 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     UV_CACHE_DIR=/workspace/.cache/uv \
     HF_HOME=/workspace/.cache/huggingface \
     TORCH_HOME=/workspace/.cache/torch \
-    XDG_CACHE_HOME=/workspace/.cache \
-    IMAGE_VERSION=${IMAGE_VERSION}
+    XDG_CACHE_HOME=/workspace/.cache
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -88,6 +77,20 @@ RUN chmod 0755 /usr/local/bin/podlet-init
 
 WORKDIR /workspace
 EXPOSE 22
+
+# Volatile build metadata belongs at the end of the Dockerfile. BUILD_DATE in
+# particular changes on every invocation; using it before the expensive layers
+# would invalidate their cache even when source and dependencies are unchanged.
+ARG BUILD_DATE="unknown"
+ARG VCS_REF="unknown"
+ARG IMAGE_VERSION="0.1.0"
+ENV IMAGE_VERSION=${IMAGE_VERSION}
+LABEL org.opencontainers.image.title="podlet-playground" \
+      org.opencontainers.image.description="General-purpose headless CUDA GPU pod for arbitrary ML/inference jobs" \
+      org.opencontainers.image.source="https://github.com/markwelshboy/podlet-playground" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.version="${IMAGE_VERSION}"
 
 ENTRYPOINT ["/usr/local/bin/podlet-init"]
 CMD ["sleep", "infinity"]
