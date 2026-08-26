@@ -11,6 +11,10 @@ chmod 700 /root/.ssh /root/.secrets
 # Telegram support. These are image-local and contain no ComfyUI assumptions.
 # shellcheck source=/dev/null
 source /usr/local/lib/podlet-ops.sh
+# Pod/session clock overrides the host-kernel uptime summary used by the generic
+# helpers. Source it immediately so provisioning time counts toward pod age.
+# shellcheck source=/dev/null
+source /usr/local/lib/podlet-session.sh
 
 # Preserve useful template/runtime variables for later SSH shells. This mirrors
 # the useful part of pod-runtime without pulling in any ComfyUI assumptions.
@@ -18,6 +22,7 @@ SESSION_ENV=/root/.secrets/env.current
 PERSIST_GLOBS=(
   'RUNPOD_*' 'HF_*' 'HUGGING_FACE_*' 'WANDB_*' 'GIT_*' 'AWS_*'
   'TELEGRAM_*' 'NETWORK_*' 'POD_DISK_*' 'POD_NAG_*'
+  'POD_SESSION_*' 'POD_TIMEZONE'
   '*_TOKEN' '*_KEY' '*_SECRET' '*_URL'
 )
 
@@ -96,7 +101,7 @@ fi
 disk_watch_start --path / --log /workspace/logs/disk_watch.log || true
 pod_nag --interval "${POD_NAG_INTERVAL:-3600}" || true
 
-log "workspace=/workspace venv=${VENV:-/opt/venv} monitors=ready"
+log "workspace=/workspace venv=${VENV:-/opt/venv} session_age=$(pod_session_age_human) monitors=ready"
 
 if (($# == 0)); then
   set -- sleep infinity
