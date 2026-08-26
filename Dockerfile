@@ -63,17 +63,20 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install -r /opt/requirements-base.txt \
     && python -m pip check
 
-# Make the baked venv the default interactive environment too. The runtime env
-# snapshot is root-only and lets HF/Git/RunPod credentials survive SSH login.
+# Make the baked venv and generic operational helpers available in interactive
+# SSH shells too. The runtime env snapshot is root-only.
 RUN cat >> /root/.bashrc <<'EOF'
 export VIRTUAL_ENV="/opt/venv"
 export PATH="/opt/venv/bin:$PATH"
 [[ -r /root/.secrets/env.current ]] && source /root/.secrets/env.current
+[[ -r /usr/local/lib/podlet-ops.sh ]] && source /usr/local/lib/podlet-ops.sh
 [[ $- == *i* ]] && cd /workspace 2>/dev/null || true
 EOF
 
+COPY src/podlet-ops.sh /usr/local/lib/podlet-ops.sh
 COPY src/podlet-init.sh /usr/local/bin/podlet-init
-RUN chmod 0755 /usr/local/bin/podlet-init
+RUN chmod 0644 /usr/local/lib/podlet-ops.sh \
+    && chmod 0755 /usr/local/bin/podlet-init
 
 WORKDIR /workspace
 EXPOSE 22
