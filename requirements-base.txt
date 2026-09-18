@@ -1,0 +1,23 @@
+# General-purpose GPU/ML baseline.
+# Torch/torchvision are installed separately from the CUDA-specific PyTorch index.
+# These are intentionally ranges rather than global pip constraints: project venvs
+# are free to choose their own stack.
+
+numpy>=2.0,<3
+scipy>=1.14,<2
+Pillow>=11,<13
+opencv-python>=4.10,<5
+PyYAML>=6,<7
+tqdm>=4.66,<5
+rich>=13,<15
+psutil>=6,<8
+einops>=0.8,<1
+safetensors>=0.5,<1
+huggingface_hub>=0.34,<2
+accelerate>=1.0,<2
+transformers>=4.50,<6
+diffusers>=0.33,<1
+sentencepiece>=0.2,<1
+omegaconf>=2.3,<3
+peft>=0.17,<1
+matplotlib>=3.9,<4
